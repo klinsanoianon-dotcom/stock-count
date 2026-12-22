@@ -1,0 +1,52 @@
+/* Desktop Variance & Approval — extends styles.css (Plant Ops Theme) */
+body.desk #app { max-width: 1440px; border: 0; }
+.desk header.top { padding: 0 24px; min-height: 52px; }
+.desk .body { padding: 24px; gap: 24px; }
+.desk header.top { flex-wrap: wrap; row-gap: 4px; }
+.desk header.top .t { flex: 1 1 220px; }
+@media (max-width: 767px) { .desk header.top { padding: 8px 16px; } .desk .body { padding: 16px; gap: 16px; } }
+.desk .btn { height: 38px; font-size: 13px; padding: 0 12px; }
+.desk .btn.primary { font-size: 13px; }
+.desk .input, .desk select.input { height: 38px; font-size: 14px; }
+.desk .login { max-width: 360px; width: 100%; margin: 40px auto; }
+
+.filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.filter .field { display: flex; flex-direction: column; gap: 4px; min-width: 160px; flex: 1 1 160px; }
+.filter .field.wide { flex: 2 1 240px; }
+.filter label.chk { display: flex; align-items: center; gap: 8px; height: 38px; font-size: 13px; white-space: nowrap; }
+
+.desk .strip { flex-wrap: wrap; }
+.desk .strip > div { flex: 1 1 150px; padding: 12px 16px; }
+.desk .strip .c { font-size: 12px; line-height: 16px; color: var(--ink-2); }
+@media (max-width: 767px) { .desk .strip > div { border-left: 0; border-top: 1px solid var(--line); } .desk .strip > div:first-child { border-top: 0; } }
+
+.tablewrap { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 64vh; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; left: 0; }
+.tools .meta { margin-right: auto; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.grid th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--ink-2); font: 500 12px/16px var(--sans); letter-spacing: .02em;
+  text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.grid th.num, table.grid td.num { text-align: right; }
+table.grid th button { all: unset; cursor: pointer; }
+table.grid th button:focus-visible { outline: 2px solid var(--accent); }
+table.grid td { height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.grid td.num, table.grid td.code { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+table.grid tbody tr:hover td { background: var(--surface-2); }
+table.grid tr[aria-selected="true"] td { background: var(--accent-soft); }
+table.grid tr[aria-selected="true"] td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+table.grid .neg { color: var(--risk); }
+table.grid .pos { color: var(--ok); }
+table.grid .empty { color: var(--ink-3); }
+table.grid input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.flags { color: var(--warn); font-size: 12px; }
+
+.dlg-back { position: fixed; inset: 0; background: rgba(28,31,35,.35); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 30; }
+.dlg { width: 100%; max-width: 520px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(28,31,35,.14); }
+.dlg h2 { margin: 0; padding: 16px 20px 0; font-size: 17px; line-height: 26px; font-weight: 600; }
+.dlg .b { padding: 8px 20px 16px; display: flex; flex-direction: column; gap: 8px; }
+.dlg .a { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 24px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.panel h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.dl a { font-weight: 500; }
