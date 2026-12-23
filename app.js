@@ -1,11 +1,11 @@
-/* Stock Count PWA — v1.1.0
+/* Stock Count PWA — v1.2.0
  * Offline-first count entry for Android PDAs (keyboard-wedge QR scanners).
  * Data lives in IndexedDB until it reaches the Apps Script API.
  */
 (function () {
   'use strict';
   var CFG = window.APP_CONFIG || {};
-  var APP_VERSION = CFG.VERSION || '1.1.0';
+  var APP_VERSION = CFG.VERSION || '1.2.0';
 
   /* ───────── Pure helpers (also exported for tests) ───────── */
 
@@ -62,11 +62,13 @@
     if (d.item && normalizeCode(d.item) !== normalizeCode(p.item)) {
       return 'Item ' + p.item + ' ไม่ตรงกับ Tag นี้ (' + d.item + ') — บันทึก Tag ก่อน แล้วสแกนใหม่';
     }
-    if (!d.item) { d.item = p.item; d.uom = uomFor(p.item); }
-    var hit = null;
+    if (!d.item) { d.item = p.item; d.uom = uomFor(p.item); d.itemSource = p.src === 'MANUAL' ? 'SEARCH' : 'SCAN'; }
+    var hit = null, add = p.boxes > 0 ? p.boxes : 1, src = p.src || 'SCAN';
     d.lines.forEach(function (l) { if (l.pack === p.pack) hit = l; });
-    if (hit) hit.boxes += 1;
-    else { hit = { pack: p.pack, boxes: 1, lots: [], raw: p.raw }; d.lines.push(hit); }
+    if (hit) hit.boxes += add;
+    else { hit = { pack: p.pack, boxes: add, lots: [], raw: p.raw, src: [] }; d.lines.push(hit); }
+    hit.src = hit.src || [];
+    if (hit.src.indexOf(src) < 0) hit.src.push(src);
     if (p.lot && hit.lots.indexOf(p.lot) < 0) hit.lots.push(p.lot);
     d.lastScan = p.raw;
     return '';
@@ -252,7 +254,8 @@
   function toPayload(t) {
     return { clientTagId: t.clientTagId, sessionId: t.sessionId, subinv: t.subinv, locator: t.locator, item: t.item, uom: t.uom,
              loose: t.loose, total: t.total, countedAt: t.countedAt, note: t.note || '',
-             lines: t.lines.map(function (l, i) { return { lineId: t.clientTagId + '-' + (i + 1), pack: l.pack, boxes: l.boxes, lots: l.lots.join(','), raw: l.raw }; }) };
+             itemSource: t.itemSource || 'SCAN',
+             lines: t.lines.map(function (l, i) { return { lineId: t.clientTagId + '-' + (i + 1), pack: l.pack, boxes: l.boxes, lots: l.lots.join(','), raw: l.raw, src: (l.src || ['SCAN']).join(',') }; }) };
   }
 
   /** Keep the last 200 synced tags on the device; older ones are already on the server */
@@ -395,11 +398,16 @@
     var isChecker = u.role === 'CHECKER';
     var sessions = (m && m.sessions) || [];
     if (!S.ctx.sessionId && sessions.length === 1) S.ctx.sessionId = sessions[0].id;
+    var zones = [];
+    (m.locators || []).forEach(function (l) { if (l.zone && zones.indexOf(l.zone) < 0) zones.push(l.zone); });
+    zones.sort();
+    if (S.ctx.zone && zones.indexOf(S.ctx.zone) < 0) S.ctx.zone = '';
+    var inZone = (m.locators || []).filter(function (l) { return !S.ctx.zone || l.zone === S.ctx.zone; });
     var subinvs = [];
-    (m.locators || []).forEach(function (l) { if (subinvs.indexOf(l.subinv) < 0) subinvs.push(l.subinv); });
-    if (!S.ctx.subinv && subinvs.length) S.ctx.subinv = subinvs[0];
+    inZone.forEach(function (l) { if (subinvs.indexOf(l.subinv) < 0) subinvs.push(l.subinv); });
+    if (subinvs.indexOf(S.ctx.subinv) < 0) S.ctx.subinv = subinvs[0] || '';
     var q = S.ctx.search.trim().toUpperCase();
-    var locs = (m.locators || []).filter(function (l) { return l.subinv === S.ctx.subinv && (!q || l.locator.toUpperCase().indexOf(q) >= 0); });
+    var locs = inZone.filter(function (l) { return l.subinv === S.ctx.subinv && (!q || l.locator.toUpperCase().indexOf(q) >= 0); });
     var st = S.status && S.status.sessionId === S.ctx.sessionId ? S.status : null;
 
     var pending = myTags().filter(function (t) { return t.status === 'PENDING'; }).length;
@@ -423,6 +431,14 @@
         h('div', { class: 'row' },
           h('label', { class: 'lbl grow', for: 'sub', text: 'เลือก LOCATOR' }),
           st ? h('span', { class: 'meta', text: 'สถานะ ณ ' + new Date(st.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) }) : null),
+        zones.length ? h('div', { class: 'stack' }, h('label', { class: 'lbl', for: 'zone', text: 'โซนที่รับผิดชอบ' }),
+          h('select', { class: 'input', id: 'zone', onChange: function (e) {
+            S.ctx.zone = e.target.value; S.ctx.locator = ''; S.ctx.search = ''; kvSet('ctx', S.ctx); render();
+          } }, h('option', { value: '', text: 'ทุกโซน (' + (m.locators || []).length + ' Locator)' }),
+            zones.map(function (z) {
+              var n = (m.locators || []).filter(function (l) { return l.zone === z; }).length;
+              var o = h('option', { value: z, text: 'โซน ' + z + ' (' + n + ' Locator)' }); if (z === S.ctx.zone) o.selected = true; return o;
+            }))) : null,
         h('select', { class: 'input mono', id: 'sub', 'aria-label': 'Subinventory', onChange: function (e) { S.ctx.subinv = e.target.value; S.ctx.locator = ''; render(); } },
           subinvs.map(function (s) { var o = h('option', { value: s, text: s }); if (s === S.ctx.subinv) o.selected = true; return o; })),
         h('input', { class: 'input mono', id: 'locq', placeholder: 'ค้นหา Locator เช่น A-03', value: S.ctx.search, 'aria-label': 'ค้นหา Locator',
@@ -519,13 +535,14 @@
 
   function saveDraft() { if (S.draft) kvSet('draft', S.draft); }
 
-  function handleScan(raw, d, onChange, fixedItem) {
+  function handleScan(raw, d, onChange, fixedItem, src) {
     var p = parseQr(raw, S.master.qr);
+    if (p.ok) p.src = src || 'SCAN';
     if (!p.ok) {
       // A bare item code (typed or from a barcode) selects the item without adding a box
       var code = normalizeCode(raw);
       if (code && itemMap[code] && !d.lines.length && (!fixedItem || normalizeCode(fixedItem) === code)) {
-        d.item = itemMap[code][0]; d.uom = itemMap[code][2]; d.err = ''; d.lastScan = String(raw).trim();
+        d.item = itemMap[code][0]; d.uom = itemMap[code][2]; d.itemSource = 'SCAN'; d.err = ''; d.lastScan = String(raw).trim();
         d.info = 'เลือก Item แล้ว — สแกนกล่อง หรือเพิ่ม Pack เอง';
         feedback('ok');
       } else { d.err = p.error + ' — ตรวจฉลากแล้วสแกนใหม่'; d.info = ''; feedback('err'); }
@@ -541,6 +558,144 @@
     onChange();
   }
 
+  /* ───────── Item search (pick from Item_Master — no free typing of codes) ───────── */
+  var IS = { open: false, q: '' };
+  function searchItems(q) {
+    q = String(q || '').trim();
+    if (q.length < 2) return [];
+    var key = normalizeCode(q).toUpperCase(), low = q.toLowerCase(), out = [];
+    var all = (S.master && S.master.items) || [];
+    for (var i = 0; i < all.length && out.length < 200; i++) {
+      var r = all[i], code = String(r[0]).toUpperCase();
+      var at = code.indexOf(key);
+      if (at >= 0 || String(r[1]).toLowerCase().indexOf(low) >= 0) out.push({ r: r, rank: at === 0 ? 0 : at > 0 ? 1 : 2 });
+    }
+    return out.sort(function (a, b) { return a.rank - b.rank || String(a.r[0]).localeCompare(String(b.r[0])); }).slice(0, 30).map(function (x) { return x.r; });
+  }
+  function itemPicker(d, onChange) {
+    var res = searchItems(IS.q);
+    var input = h('input', { class: 'input mono', id: 'itemq', value: IS.q, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false',
+      placeholder: 'พิมพ์รหัสหรือชื่อ อย่างน้อย 2 ตัว', 'aria-label': 'ค้นหา Item',
+      onInput: function (e) { IS.q = e.target.value; var pos = e.target.selectionStart; render(); var el = document.getElementById('itemq'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } } });
+    return h('div', { class: 'card stack', style: 'border-color:var(--accent)' },
+      h('div', { class: 'row' }, h('label', { class: 'lbl grow', for: 'itemq', text: 'ค้นหา ITEM แล้วแตะเลือก' }),
+        h('button', { class: 'btn sm ghost', type: 'button', text: 'ปิด', onClick: function () { IS.open = false; IS.q = ''; render(); } })),
+      input,
+      IS.q.trim().length < 2 ? h('div', { class: 'meta', text: 'ค้นหาจาก Item Master ' + fmt(((S.master && S.master.items) || []).length) + ' รายการ' })
+        : h('div', { class: 'list', style: 'max-height:320px;overflow-y:auto' }, res.length ? res.map(function (r) {
+          return h('button', { type: 'button', onClick: function () {
+            d.item = r[0]; d.uom = r[2] || 'PCS'; d.itemSource = 'SEARCH'; d.err = '';
+            d.info = 'เลือก ' + r[0] + ' แล้ว — สแกนกล่อง หรือใส่ Pack เอง'; d.lastScan = 'เลือกจากรายการ';
+            IS.open = false; IS.q = ''; feedback('ok'); onChange();
+          } }, h('span', { class: 'grow' }, h('span', { class: 'm', style: 'font-weight:600', text: r[0] }), h('br'), h('span', { class: 'meta', text: r[1] || '—' })),
+            h('span', { class: 'meta', text: r[2] || 'PCS' }));
+        }) : h('div', { class: 'empty', text: 'ไม่พบ Item — ตรวจตัวสะกด หรือแจ้งผู้ดูแลให้เพิ่มใน Item_Master' })));
+  }
+  /** Pack sizes already seen for this item on this device: tap to fill, fewer typing errors */
+  function knownPacks(d) {
+    var key = normalizeCode(d.item), seen = [];
+    var addP = function (p) { if (seen.indexOf(p) < 0) seen.push(p); };
+    d.lines.forEach(function (l) { addP(l.pack); });
+    S.tags.forEach(function (t) { if (normalizeCode(t.item) === key) t.lines.forEach(function (l) { addP(l.pack); }); });
+    return seen.sort(function (a, b) { return b - a; }).slice(0, 6);
+  }
+
+  /* ───────── Camera scan (BarcodeDetector, falls back to bundled jsQR) ───────── */
+  var CAM = null;
+  function openCamera(onCode, statusText) {
+    if (CAM) return;
+    var overlay = h('div', { class: 'cam', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'สแกนด้วยกล้อง' });
+    var video = h('video', { playsinline: true, muted: true, autoplay: true });
+    var msg = h('div', { class: 'cam-msg', role: 'status', text: 'กำลังเปิดกล้อง…' });
+    var torchBtn = h('button', { class: 'btn', type: 'button', text: 'ไฟฉาย', hidden: true });
+    var closeBtn = h('button', { class: 'btn primary wide', type: 'button', text: 'ปิดกล้อง' });
+    overlay.appendChild(h('div', { class: 'cam-view' }, video, h('div', { class: 'cam-frame', 'aria-hidden': 'true' })));
+    overlay.appendChild(h('div', { class: 'cam-bar' }, msg, h('div', { class: 'row' }, torchBtn, closeBtn)));
+    document.body.appendChild(overlay);
+    CAM = { overlay: overlay, stream: null, timer: null, last: '', lastSeen: 0, torch: false, busy: false };
+    var stop = function () {
+      if (!CAM) return;
+      clearTimeout(CAM.timer);
+      if (CAM.stream) CAM.stream.getTracks().forEach(function (t) { t.stop(); });
+      CAM.overlay.remove(); CAM = null;
+      document.removeEventListener('visibilitychange', onHide);
+      focusScan();
+    };
+    var onHide = function () { if (document.hidden) stop(); };
+    document.addEventListener('visibilitychange', onHide);
+    closeBtn.addEventListener('click', stop);
+    var show = function (t, kind) { msg.textContent = t; msg.className = 'cam-msg' + (kind ? ' ' + kind : ''); };
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      show('เบราว์เซอร์นี้เปิดกล้องไม่ได้ — ต้องเปิดแอปผ่านลิงก์ https และใช้ Chrome', 'err'); return;
+    }
+    var detector = null;
+    var ready = Promise.resolve();
+    if ('BarcodeDetector' in window) {
+      ready = window.BarcodeDetector.getSupportedFormats().then(function (f) {
+        var want = ['qr_code', 'data_matrix', 'code_128'].filter(function (x) { return f.indexOf(x) >= 0; });
+        if (want.indexOf('qr_code') >= 0) detector = new window.BarcodeDetector({ formats: want });
+      }).catch(function () { detector = null; });
+    }
+    var canvas = document.createElement('canvas'), ctx2d = canvas.getContext('2d', { willReadFrequently: true });
+    var readFrame = function () {
+      if (detector) return detector.detect(video).then(function (r) { return r.length ? String(r[0].rawValue || '') : ''; });
+      if (!window.jsQR) return Promise.resolve('');
+      var w = video.videoWidth, hgt = video.videoHeight;
+      if (!w) return Promise.resolve('');
+      var scale = Math.min(1, 720 / Math.max(w, hgt));
+      canvas.width = Math.round(w * scale); canvas.height = Math.round(hgt * scale);
+      ctx2d.drawImage(video, 0, 0, canvas.width, canvas.height);
+      var img = ctx2d.getImageData(0, 0, canvas.width, canvas.height);
+      var code = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+      return Promise.resolve(code ? code.data : '');
+    };
+    var loop = function () {
+      if (!CAM) return;
+      readFrame().then(function (text) {
+        if (!CAM) return;
+        var now = Date.now();
+        if (text) {
+          // Same label still in view → ignore; it counts again only after it has left the frame
+          if (text === CAM.last && now - CAM.lastSeen < 900) { CAM.lastSeen = now; }
+          else {
+            CAM.last = text; CAM.lastSeen = now;
+            var r = onCode(text);
+            show(r.ok ? r.text : r.error, r.ok ? 'ok' : 'err');
+          }
+        }
+      }).catch(function () { /* a failed frame is skipped */ }).then(function () {
+        if (CAM) CAM.timer = setTimeout(loop, detector ? 120 : 180);
+      });
+    };
+    ready.then(function () {
+      return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    }).then(function (stream) {
+      if (!CAM) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      CAM.stream = stream; video.srcObject = stream;
+      return video.play().then(function () {
+        if (!detector && !window.jsQR) { show('ตัวอ่าน QR ยังไม่โหลด — เปิดแอปตอนมีสัญญาณ 1 ครั้งแล้วลองใหม่', 'err'); return; }
+        show(statusText());
+        var track = stream.getVideoTracks()[0];
+        var caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.torch) {
+          torchBtn.hidden = false;
+          torchBtn.addEventListener('click', function () {
+            CAM.torch = !CAM.torch;
+            track.applyConstraints({ advanced: [{ torch: CAM.torch }] }).catch(function () {});
+            torchBtn.setAttribute('aria-pressed', CAM.torch ? 'true' : 'false');
+          });
+        }
+        loop();
+      });
+    }).catch(function (e) {
+      var n = e && e.name;
+      show(n === 'NotAllowedError' ? 'ไม่ได้รับสิทธิ์ใช้กล้อง — แตะไอคอนหน้าแถบที่อยู่ › สิทธิ์ › กล้อง › อนุญาต'
+        : n === 'NotFoundError' ? 'ไม่พบกล้องในเครื่องนี้' : n === 'NotReadableError' ? 'กล้องถูกแอปอื่นใช้อยู่ — ปิดแอปนั้นแล้วลองใหม่'
+        : 'เปิดกล้องไม่ได้: ' + (e && e.message || e), 'err');
+    });
+  }
+
   /** Pack lines + loose + total — shared by Counter and Checker */
   function packEditor(d, onChange, fixedItem) {
     var scan = h('input', { class: 'input scan', id: 'scan', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
@@ -549,33 +704,52 @@
         if (e.key === 'Enter' || e.keyCode === 13) {
           e.preventDefault();
           var v = scan.value; scan.value = '';
-          if (v.trim()) handleScan(v, d, onChange, fixedItem);
+          if (v.trim()) handleScan(v, d, onChange, fixedItem, 'SCAN');
         }
       } });
-    var addPack = h('input', { class: 'input num', id: 'addpack', type: 'number', inputmode: 'numeric', min: '1', placeholder: 'Qty/กล่อง', 'aria-label': 'Qty ต่อกล่อง (เพิ่มเอง)' });
     var known = d.item && itemMap[normalizeCode(d.item)];
+    var canPick = !fixedItem && !d.lines.length;
+    var packIn = h('input', { class: 'input num', id: 'addpack', type: 'number', inputmode: 'numeric', min: '1', placeholder: 'Qty/กล่อง', 'aria-label': 'Qty ต่อกล่อง' });
+    var boxIn = h('input', { class: 'input num', id: 'addbox', type: 'number', inputmode: 'numeric', min: '1', step: '1', value: '1', 'aria-label': 'จำนวนกล่อง' });
+    var chips = d.item ? knownPacks(d) : [];
+    var camStatus = function () {
+      return d.item ? d.item + ' · TOTAL ' + fmt(draftTotal(d)) + ' ' + (d.uom || 'PCS') + ' — เล็งฉลากกล่องถัดไป' : 'เล็งกล้องที่ QR บนฉลาก';
+    };
+    var startCam = function () {
+      openCamera(function (text) {
+        var before = draftTotal(d);
+        handleScan(text, d, onChange, fixedItem, 'CAMERA');
+        if (d.err) return { ok: false, error: d.err };
+        return { ok: true, text: (draftTotal(d) > before ? '+1 กล่อง · ' : '') + camStatus() };
+      }, camStatus);
+    };
 
     return [
       h('div', { class: 'stack' },
         h('label', { class: 'lbl', for: 'scan', text: 'สแกน QR ฉลาก' }),
         h('div', { class: 'row' }, h('div', { class: 'grow' }, scan),
+          h('button', { class: 'btn sm outline', type: 'button', text: 'กล้อง', 'aria-label': 'สแกนด้วยกล้อง', onClick: startCam }),
           h('button', { class: 'btn sm', type: 'button', 'aria-pressed': S.kbd ? 'true' : 'false',
-            text: S.kbd ? 'ซ่อนแป้น' : 'พิมพ์เอง', onClick: function () { S.kbd = !S.kbd; render(); } })),
+            text: S.kbd ? 'ซ่อนแป้น' : 'พิมพ์', onClick: function () { S.kbd = !S.kbd; render(); } })),
         d.err ? h('div', { class: 'err', role: 'alert', text: d.err }) : null,
         d.info ? h('div', { class: 'meta', style: 'color:var(--ok)', text: d.info }) : null,
         h('div', { class: 'meta' }, 'ล่าสุด: ', mono(d.lastScan || '—'))),
 
-      h('div', { class: 'card stack' },
+      IS.open && canPick ? itemPicker(d, onChange) : h('div', { class: 'card stack' },
         d.item ? h('div', { class: 'row' }, h('span', { class: 'm', style: 'font-size:17px;font-weight:600', text: d.item }),
           h('span', { class: 'meta', text: 'UOM ' + (d.uom || 'PCS') }), h('span', { class: 'grow' }),
+          d.itemSource === 'SEARCH' ? badge('เลือกจากรายการ', 'warn') : null,
           known ? null : badge('ไม่อยู่ใน Master', 'warn'))
-          : h('div', { class: 'meta', text: 'ยังไม่มี Item — สแกนฉลากกล่องแรก' }),
+          : h('div', { class: 'meta', text: 'ยังไม่มี Item — สแกนฉลากกล่องแรก หรือค้นหาจากรายการ' }),
         d.item && known ? h('div', { class: 'meta', text: descFor(d.item) }) : null,
-        h('span', null, badge('Blind Count · ไม่แสดงยอดระบบ', 'info'))),
+        h('div', { class: 'row', style: 'flex-wrap:wrap' },
+          h('span', { class: 'grow' }, badge('Blind Count · ไม่แสดงยอดระบบ', 'info')),
+          canPick ? h('button', { class: 'btn sm', type: 'button', text: d.item ? 'เปลี่ยน Item' : 'ค้นหา Item', onClick: function () { IS.open = true; IS.q = ''; render(); setTimeout(function () { var el = document.getElementById('itemq'); if (el) el.focus(); }, 30); } }) : null)),
 
       h('div', { class: 'packs' },
         h('div', { class: 'ph lbl' }, h('span', { class: 'r', text: 'PACK' }), h('span', { style: 'text-align:center', text: 'จำนวนกล่อง' }), h('span', { class: 'r', text: 'ยอดย่อย' })),
         d.lines.map(function (l, i) {
+          var manual = (l.src || []).indexOf('MANUAL') >= 0;
           return h('div', { class: 'pr' },
             mono(fmt(l.pack), 'r'),
             h('div', { class: 'stepper' },
@@ -585,16 +759,27 @@
               h('span', { class: 'n', text: l.boxes }),
               h('button', { class: 'btn icon', type: 'button', 'aria-label': 'เพิ่ม 1 กล่อง Pack ' + l.pack, text: '+', onClick: function () { l.boxes += 1; d.err = ''; onChange(); } })),
             mono(fmt(l.pack * l.boxes), 'r'),
-            l.lots.length ? h('div', { class: 'lots m', text: 'Lot ' + l.lots.slice(0, 6).join(', ') + (l.lots.length > 6 ? ' +' + (l.lots.length - 6) : '') }) : null);
+            (l.lots.length || manual) ? h('div', { class: 'lots' },
+              manual ? h('span', { style: 'color:var(--warn);font-weight:500', text: 'ใส่เอง ' }) : null,
+              l.lots.length ? h('span', { class: 'm', text: 'Lot ' + l.lots.slice(0, 6).join(', ') + (l.lots.length > 6 ? ' +' + (l.lots.length - 6) : '') }) : null) : null);
         }),
         !d.lines.length ? h('div', { class: 'pr', style: 'display:block;text-align:center;color:var(--ink-2);font-size:13px', text: 'ยังไม่มี Pack' }) : null,
         h('div', { class: 'foot stack' },
           h('div', { class: 'meta', text: 'สแกน Pack เดิมซ้ำ = +1 กล่อง · Pack ใหม่ = เพิ่มบรรทัด' }),
-          d.item ? h('div', { class: 'row' }, h('div', { class: 'grow' }, addPack),
-            h('button', { class: 'btn sm', type: 'button', text: '+ เพิ่ม Pack เอง', onClick: function () {
-              var v = Number(addPack.value);
-              if (!(v > 0)) { d.err = 'ใส่ Qty ต่อกล่องเป็นตัวเลขมากกว่า 0'; return onChange(); }
-              d.err = applyScan(d, { item: d.item, pack: v, lot: '', raw: 'MANUAL' }, uomFor); d.lastScan = 'เพิ่มเอง ' + v; onChange();
+          d.item ? h('div', { class: 'stack', style: 'border-top:1px solid var(--line);padding-top:8px;margin-top:4px' },
+            h('div', { class: 'lbl', text: 'ใส่ PACK เอง (กล่องไม่มีฉลาก / อ่านไม่ได้)' }),
+            chips.length ? h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, h('span', { class: 'meta', text: 'Pack ที่เคยพบ:' }),
+              chips.map(function (c) { return h('button', { class: 'btn sm', type: 'button', text: fmt(c), onClick: function () { packIn.value = String(c); boxIn.focus(); boxIn.select(); } }); })) : null,
+            h('div', { class: 'row' },
+              h('div', { class: 'grow' }, packIn), h('span', { class: 'meta', text: '×' }),
+              h('div', { style: 'width:76px' }, boxIn), h('span', { class: 'meta', text: 'กล่อง' })),
+            h('button', { class: 'btn sm', type: 'button', text: '+ เพิ่มลงรายการ', onClick: function () {
+              var v = Number(packIn.value), b = Number(boxIn.value);
+              if (!(v > 0)) { d.err = 'ใส่ Qty ต่อกล่องเป็นตัวเลขมากกว่า 0'; feedback('err'); return onChange(); }
+              if (!(b >= 1) || Math.floor(b) !== b || b > 999) { d.err = 'จำนวนกล่องต้องเป็นจำนวนเต็ม 1–999'; feedback('err'); return onChange(); }
+              if (chips.length && chips.indexOf(v) < 0 && !confirm('Pack ' + fmt(v) + ' ไม่ตรงกับ Pack ที่เคยพบ (' + chips.map(fmt).join(', ') + ')\nยืนยันว่าตรวจที่กล่องจริงแล้ว?')) return;
+              d.err = applyScan(d, { item: d.item, pack: v, boxes: b, lot: '', raw: 'MANUAL', src: 'MANUAL' }, uomFor);
+              d.lastScan = 'ใส่เอง ' + fmt(v) + ' × ' + b; d.info = ''; feedback(d.err ? 'err' : 'ok'); onChange();
             } })) : null)),
 
       h('div', { class: 'row', style: 'align-items:flex-end;gap:12px' },
@@ -636,12 +821,14 @@
 
   function saveTag() {
     var d = S.draft;
+    IS.open = false; IS.q = '';
     if (!d.item) { d.err = 'ยังไม่มี Item — สแกนฉลากก่อนบันทึก'; feedback('err'); return render(); }
     if (!d.lines.length && !d.loose) { d.err = 'ยังไม่มียอดนับ — สแกนกล่องหรือใส่เศษก่อนบันทึก'; feedback('err'); return render(); }
     var tag = {
       clientTagId: d.clientTagId, counterId: S.auth.user.id, sessionId: S.ctx.sessionId, subinv: S.ctx.subinv, locator: S.ctx.locator,
       item: d.item, uom: d.uom || 'PCS', loose: Number(d.loose) || 0, total: draftTotal(d), countedAt: new Date().toISOString(),
-      lines: d.lines.map(function (l) { return { pack: l.pack, boxes: l.boxes, lots: l.lots.slice(), raw: l.raw }; }),
+      itemSource: d.itemSource || 'SCAN',
+      lines: d.lines.map(function (l) { return { pack: l.pack, boxes: l.boxes, lots: l.lots.slice(), raw: l.raw, src: (l.src || ['SCAN']).slice() }; }),
       status: 'PENDING', message: '', tagNo: ''
     };
     tagPut(tag).then(function () {
@@ -796,7 +983,7 @@
           if (!d.lines.length && !d.loose) { d.err = 'ยังไม่มียอดนับ'; return render(); }
           S.busy = true; render();
           api('checkerSubmit', { tagNo: c.tag.tagNo, loose: Number(d.loose) || 0, note: c.note,
-            lines: d.lines.map(function (l) { return { pack: l.pack, boxes: l.boxes, lots: l.lots.join(','), raw: l.raw }; }) })
+            lines: d.lines.map(function (l) { return { pack: l.pack, boxes: l.boxes, lots: l.lots.join(','), raw: l.raw, src: (l.src || ['SCAN']).join(',') }; }) })
             .then(function (res) { c.result = res; feedback(res.status === 'CHECKED' ? 'save' : 'err'); })
             .catch(function (e) { toast('ส่งผลตรวจไม่สำเร็จ', e.message + (e.code === 'OFFLINE' ? ' — ผลยังอยู่บนหน้าจอ ลองใหม่เมื่อมีสัญญาณ' : ''), true); })
             .then(function () { S.busy = false; render(); });

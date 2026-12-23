@@ -1,8 +1,8 @@
 // Service Worker — caches the app shell so the app opens without Wi-Fi.
 // Bump CACHE when any shell file changes, so devices pick up the new version.
-const CACHE = 'stock-count-v1.1.0';
+const CACHE = 'stock-count-v1.2.0';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest', './icon.svg',
-  './approve.html', './approve.css', './approve.js'];
+  './approve.html', './approve.css', './approve.js', './jsQR.js'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (e) => {
