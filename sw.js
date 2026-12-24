@@ -1,12 +1,13 @@
 // Service Worker — caches the app shell so the app opens without Wi-Fi.
 // Bump CACHE when any shell file changes, so devices pick up the new version.
-const CACHE = 'stock-count-v1.2.0';
+const CACHE = 'stock-count-v1.2.1';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest', './icon.svg',
   './approve.html', './approve.css', './approve.js', './jsQR.js'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' bypasses the browser's HTTP cache, so a new version never stores the old files
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -14,6 +15,8 @@ self.addEventListener('activate', (e) => {
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then((list) => list.forEach((c) => c.postMessage({ type: 'SW_UPDATED', cache: CACHE })))
   );
 });
 

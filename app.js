@@ -1,11 +1,11 @@
-/* Stock Count PWA — v1.2.0
+/* Stock Count PWA — v1.2.1
  * Offline-first count entry for Android PDAs (keyboard-wedge QR scanners).
  * Data lives in IndexedDB until it reaches the Apps Script API.
  */
 (function () {
   'use strict';
   var CFG = window.APP_CONFIG || {};
-  var APP_VERSION = CFG.VERSION || '1.2.0';
+  var APP_VERSION = '1.2.1'; // the code's own version — config.js may be older and must not hide an update
 
   /* ───────── Pure helpers (also exported for tests) ───────── */
 
@@ -1002,7 +1002,16 @@
 
   function boot() {
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-      navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW', e); });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) { reg.update(); }).catch(function (e) { console.warn('SW', e); });
+      // A new version took over: reload once, unless the user is in the middle of a count.
+      // On a first install there was no controller, so nothing old is on screen: no reload.
+      var hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('message', function (ev) {
+        if (!ev.data || ev.data.type !== 'SW_UPDATED' || !hadController) return;
+        var busy = S.view === 'count' && S.draft && (S.draft.lines.length || S.draft.loose);
+        if (busy) toast('มีเวอร์ชันใหม่', 'บันทึก Tag ปัจจุบันแล้วปิด-เปิดแอปเพื่ออัปเดต');
+        else location.reload();
+      });
     }
     window.addEventListener('online', function () { api('ping').catch(function () {}); });
     window.addEventListener('offline', function () { setOnline(false); });
